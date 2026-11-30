@@ -1,0 +1,492 @@
+// Prisma schema for Roommate Matchmaking & Lifestyle Compatibility Platform
+// TRD Section 6 — full database design
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum UserStatus {
+  ACTIVE
+  PAUSED
+  SUSPENDED
+  DELETED
+}
+
+enum ProfileVisibility {
+  DISCOVERABLE
+  HIDDEN
+  PAUSED
+}
+
+enum PreferenceLevel {
+  MUST_HAVE
+  PREFERRED
+  FLEXIBLE
+}
+
+enum ScheduleCategory {
+  SLEEP
+  WORK
+  STUDY
+  QUIET_HOURS
+  PERSONAL
+}
+
+enum DayPattern {
+  MON
+  TUE
+  WED
+  THU
+  FRI
+  SAT
+  SUN
+  WEEKDAYS
+  WEEKENDS
+  DAILY
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  FAILED
+}
+
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  REVOKED
+}
+
+enum ConversationStatus {
+  ACTIVE
+  ARCHIVED
+  CLOSED
+}
+
+enum ModerationStatus {
+  OK
+  FLAGGED
+  REMOVED
+}
+
+enum ContactFieldType {
+  EMAIL
+  PHONE
+}
+
+enum ConsentStatus {
+  GRANTED
+  REVOKED
+}
+
+enum GroupStatus {
+  OPEN
+  FULL
+  CLOSED
+  ARCHIVED
+}
+
+enum GroupMemberRole {
+  CREATOR
+  MEMBER
+}
+
+enum GroupMemberStatus {
+  ACTIVE
+  INVITED
+  LEFT
+  REMOVED
+}
+
+enum ReportTargetType {
+  USER
+  MESSAGE
+  GROUP
+}
+
+enum ReportStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  DISMISSED
+}
+
+enum ConsentPurpose {
+  DISCOVERY
+  MESSAGING
+  ANALYTICS
+  MARKETING
+}
+
+// ---------------------------------------------------------------------------
+// Tables
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String     @id @default(uuid())
+  email        String     @unique
+  phone        String?    @unique
+  passwordHash String     @map("password_hash")
+  status       UserStatus @default(ACTIVE)
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  // Relations
+  profile              UserProfile?
+  lifestylePreferences LifestylePreference?
+  schedules            Schedule[]
+  locationPreferences  LocationPreference[]
+  budgetPreference     BudgetPreference?
+  verificationRecords  VerificationRecord[]
+
+  sentConnections      ConnectionRequest[] @relation("SentConnections")
+  receivedConnections  ConnectionRequest[] @relation("ReceivedConnections")
+
+  conversationMembers  ConversationMember[]
+  sentMessages         Message[]
+
+  createdGroups        Group[]
+  groupMemberships     GroupMember[]
+
+  submittedReports     Report[]      @relation("ReporterRelation")
+  blocks               Block[]       @relation("BlockerRelation")
+  blockedBy            Block[]       @relation("BlockedRelation")
+
+  contactSharesOwned   ContactShare[] @relation("ContactShareOwner")
+  consentRecords       ConsentRecord[]
+  auditLogs            AuditLog[]
+
+  matchesAsA           Match[] @relation("MatchUserA")
+  matchesAsB           Match[] @relation("MatchUserB")
+
+  @@map("users")
+}
+
+model UserProfile {
+  userId         String            @id @map("user_id")
+  displayName    String            @map("display_name")
+  bio            String?
+  occupationType String?           @map("occupation_type")
+  visibility     ProfileVisibility @default(DISCOVERABLE)
+  avatarUrl      String?           @map("avatar_url")
+  updatedAt      DateTime          @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_profiles")
+}
+
+model LifestylePreference {
+  userId         String @id @map("user_id")
+  // Cleanliness: 1=very relaxed, 5=very strict
+  cleanlinessLevel Int?         @map("cleanliness_level")
+  cleanlinessImportance PreferenceLevel? @map("cleanliness_importance")
+  // Guests
+  guestPolicy    String?        @map("guest_policy")  // "rarely" | "occasionally" | "often"
+  guestImportance PreferenceLevel? @map("guest_importance")
+  // Food/cooking
+  foodHabits     String?        @map("food_habits")   // "veg" | "non-veg" | "vegan" | "any"
+  foodImportance PreferenceLevel? @map("food_importance")
+  // Noise
+  noiseLevel     String?        @map("noise_level")   // "quiet" | "moderate" | "lively"
+  noiseImportance PreferenceLevel? @map("noise_importance")
+  // Pets
+  petsAllowed    Boolean?       @map("pets_allowed")
+  petsImportance PreferenceLevel? @map("pets_importance")
+  // WFH
+  workFromHome   String?        @map("work_from_home") // "never" | "hybrid" | "full"
+  wfhImportance  PreferenceLevel? @map("wfh_importance")
+  // Smoking
+  smoking        Boolean?
+  smokingImportance PreferenceLevel? @map("smoking_importance")
+  // Alcohol
+  alcohol        String?         // "never" | "occasionally" | "regularly"
+  alcoholImportance PreferenceLevel? @map("alcohol_importance")
+
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("lifestyle_preferences")
+}
+
+model Schedule {
+  id          String           @id @default(uuid())
+  userId      String           @map("user_id")
+  category    ScheduleCategory
+  // Start and end stored as minutes from midnight (0-1439)
+  startMin    Int              @map("start_min")
+  endMin      Int              @map("end_min")
+  dayPattern  DayPattern[]     @map("day_pattern")
+  timezone    String           // IANA timezone e.g. "Asia/Kolkata"
+  approximate Boolean          @default(false)
+  createdAt   DateTime         @default(now()) @map("created_at")
+  updatedAt   DateTime         @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("schedules")
+}
+
+model LocationPreference {
+  id              String @id @default(uuid())
+  userId          String @map("user_id")
+  cityId          String @map("city_id")     // e.g. "bengaluru"
+  areaId          String @map("area_id")     // broad area, not GPS
+  preferenceLevel Int    @default(1) @map("preference_level") // 1-3
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("location_preferences")
+}
+
+model BudgetPreference {
+  userId            String   @id @map("user_id")
+  minBudget         Int      @map("min_budget")
+  maxBudget         Int      @map("max_budget")
+  currency          String   @default("INR")
+  period            String   @default("monthly") // "monthly" | "yearly"
+  expenseAssumptions String? @map("expense_assumptions") // what's included
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("budget_preferences")
+}
+
+model VerificationRecord {
+  id          String             @id @default(uuid())
+  userId      String             @map("user_id")
+  type        String             // "email" | "phone" | "identity"
+  providerRef String?            @map("provider_ref")
+  status      VerificationStatus @default(PENDING)
+  token       String?            // hashed OTP / verification token
+  checkedAt   DateTime?          @map("checked_at")
+  expiresAt   DateTime?          @map("expires_at")
+  createdAt   DateTime           @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("verification_records")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  revokedAt DateTime? @map("revoked_at")
+  // device fingerprint for anomaly detection
+  userAgent String?  @map("user_agent")
+  ipAddress String?  @map("ip_address")
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Match {
+  id             String   @id @default(uuid())
+  userAId        String   @map("user_a")
+  userBId        String   @map("user_b")
+  score          Float    // 0-100
+  categoryScores Json     @map("category_scores") // {lifestyle, schedule, location, budget, moveTimeline}
+  scoreVersion   String   @map("score_version")
+  calculatedAt   DateTime @default(now()) @map("calculated_at")
+
+  userA User @relation("MatchUserA", fields: [userAId], references: [id], onDelete: Cascade)
+  userB User @relation("MatchUserB", fields: [userBId], references: [id], onDelete: Cascade)
+
+  @@unique([userAId, userBId])
+  @@index([userAId, score])
+  @@index([userBId, score])
+  @@map("matches")
+}
+
+model ConnectionRequest {
+  id          String           @id @default(uuid())
+  senderId    String           @map("sender_id")
+  recipientId String           @map("recipient_id")
+  status      ConnectionStatus @default(PENDING)
+  message     String?          // optional intro message
+  createdAt   DateTime         @default(now()) @map("created_at")
+  expiresAt   DateTime         @map("expires_at")
+  decidedAt   DateTime?        @map("decided_at")
+
+  sender    User @relation("SentConnections", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User @relation("ReceivedConnections", fields: [recipientId], references: [id], onDelete: Cascade)
+
+  conversation Conversation?
+  contactShares ContactShare[]
+
+  @@unique([senderId, recipientId])
+  @@index([recipientId, status])
+  @@index([senderId, status])
+  @@map("connection_requests")
+}
+
+model Conversation {
+  id           String             @id @default(uuid())
+  connectionId String             @unique @map("connection_id")
+  status       ConversationStatus @default(ACTIVE)
+  createdAt    DateTime           @default(now()) @map("created_at")
+
+  connection ConnectionRequest @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  members    ConversationMember[]
+  messages   Message[]
+
+  @@map("conversations")
+}
+
+model ConversationMember {
+  conversationId String    @map("conversation_id")
+  userId         String    @map("user_id")
+  joinedAt       DateTime  @default(now()) @map("joined_at")
+  leftAt         DateTime? @map("left_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@map("conversation_members")
+}
+
+model Message {
+  id               String           @id @default(uuid())
+  conversationId   String           @map("conversation_id")
+  senderId         String           @map("sender_id")
+  body             String
+  createdAt        DateTime         @default(now()) @map("created_at")
+  moderationStatus ModerationStatus @default(OK)
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("messages")
+}
+
+model ContactShare {
+  id            String       @id @default(uuid())
+  connectionId  String       @map("connection_id")
+  ownerId       String       @map("owner_id")
+  fieldType     ContactFieldType @map("field_type")
+  consentStatus ConsentStatus    @map("consent_status")
+  consentedAt   DateTime?        @map("consented_at")
+  revokedAt     DateTime?        @map("revoked_at")
+
+  connection ConnectionRequest @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  owner      User              @relation("ContactShareOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, ownerId, fieldType])
+  @@map("contact_shares")
+}
+
+model Group {
+  id          String      @id @default(uuid())
+  creatorId   String      @map("creator_id")
+  name        String
+  description String?
+  areaId      String?     @map("area_id")
+  minBudget   Int?        @map("min_budget")
+  maxBudget   Int?        @map("max_budget")
+  currency    String      @default("INR")
+  moveWindowStart DateTime? @map("move_window_start")
+  moveWindowEnd   DateTime? @map("move_window_end")
+  maxMembers  Int         @default(6) @map("max_members")
+  status      GroupStatus @default(OPEN)
+  createdAt   DateTime    @default(now()) @map("created_at")
+  updatedAt   DateTime    @updatedAt @map("updated_at")
+
+  creator     User          @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  members     GroupMember[]
+
+  @@map("groups")
+}
+
+model GroupMember {
+  groupId  String            @map("group_id")
+  userId   String            @map("user_id")
+  role     GroupMemberRole   @default(MEMBER)
+  status   GroupMemberStatus @default(INVITED)
+  joinedAt DateTime?         @map("joined_at")
+  leftAt   DateTime?         @map("left_at")
+
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([groupId, userId])
+  @@map("group_members")
+}
+
+model Report {
+  id         String           @id @default(uuid())
+  reporterId String           @map("reporter_id")
+  targetType ReportTargetType @map("target_type")
+  targetId   String           @map("target_id")
+  category   String           // "harassment" | "spam" | "fake" | "inappropriate" | "other"
+  details    String?
+  status     ReportStatus     @default(OPEN)
+  moderatorNote String?       @map("moderator_note")
+  createdAt  DateTime         @default(now()) @map("created_at")
+  resolvedAt DateTime?        @map("resolved_at")
+
+  reporter User @relation("ReporterRelation", fields: [reporterId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@map("reports")
+}
+
+model Block {
+  blockerId String   @map("blocker_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  blocker User @relation("BlockerRelation", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlockedRelation", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedId])
+  @@map("blocks")
+}
+
+model ConsentRecord {
+  id             String         @id @default(uuid())
+  userId         String         @map("user_id")
+  purpose        ConsentPurpose
+  noticeVersion  String         @map("notice_version")
+  status         ConsentStatus
+  timestamp      DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("consent_records")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid())
+  actorId      String?  @map("actor_id")
+  action       String
+  resourceType String   @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  outcome      String   // "success" | "failure"
+  metadata     Json?
+  timestamp    DateTime @default(now())
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId, timestamp])
+  @@index([resourceType, resourceId])
+  @@map("audit_logs")
+}
