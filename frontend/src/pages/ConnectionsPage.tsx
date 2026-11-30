@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { connectionsApi } from '../lib/connectionsApi';
+import { Navbar } from './DiscoverPage';
 
 interface Connection {
   id: string;
   status: string;
   createdAt: string;
-  expiresAt: string;
   sender: { id: string; profile: { displayName: string } | null };
   recipient: { id: string; profile: { displayName: string } | null };
 }
@@ -25,59 +25,68 @@ export default function ConnectionsPage() {
 
   async function accept(id: string) {
     await connectionsApi.accept(id);
-    setConnections((cs) =>
-      cs.map((c) => (c.id === id ? { ...c, status: 'ACCEPTED' } : c)),
-    );
+    setConnections((cs) => cs.map((c) => (c.id === id ? { ...c, status: 'ACCEPTED' } : c)));
   }
 
   async function decline(id: string) {
     await connectionsApi.decline(id);
-    setConnections((cs) =>
-      cs.map((c) => (c.id === id ? { ...c, status: 'DECLINED' } : c)),
-    );
+    setConnections((cs) => cs.filter((c) => c.id !== id));
   }
 
   const pending = connections.filter((c) => c.status === 'PENDING');
   const accepted = connections.filter((c) => c.status === 'ACCEPTED');
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <nav className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
-        <span className="font-bold text-gray-900">Roommate Match</span>
-        <button
-          onClick={() => navigate('/discover')}
-          className="text-sm text-blue-600 hover:underline"
-        >
-          ← Discover
-        </button>
-      </nav>
+    <div className="min-h-screen" style={{ background: 'var(--bg)' }}>
+      <Navbar active="Connections" />
 
       <div className="max-w-2xl mx-auto px-4 py-8">
-        {loading && <p className="text-sm text-gray-400">Loading…</p>}
+        <h1 className="text-xl font-bold mb-6" style={{ color: 'var(--text)' }}>Connections</h1>
+
+        {loading && (
+          <div className="space-y-3">
+            {[1, 2].map((i) => (
+              <div key={i} className="card p-4 animate-pulse h-16" />
+            ))}
+          </div>
+        )}
 
         {/* Pending requests */}
         {pending.length > 0 && (
           <section className="mb-8">
-            <h2 className="text-lg font-semibold text-gray-900 mb-3">Requests ({pending.length})</h2>
+            <div className="flex items-center gap-2 mb-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Requests</h2>
+              <span className="badge-brand">{pending.length}</span>
+            </div>
             <div className="space-y-3">
               {pending.map((c) => (
-                <div
-                  key={c.id}
-                  className="bg-white rounded-lg border border-gray-200 p-4 flex items-center justify-between"
-                >
-                  <span className="font-medium text-gray-900">
-                    {c.sender.profile?.displayName ?? 'User'}
-                  </span>
+                <div key={c.id} className="card p-4 flex items-center gap-4">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center font-semibold shrink-0"
+                    style={{ background: 'var(--brand-light)', color: 'var(--brand)' }}
+                  >
+                    {(c.sender.profile?.displayName ?? 'U').charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm" style={{ color: 'var(--text)' }}>
+                      {c.sender.profile?.displayName ?? 'User'}
+                    </p>
+                    <p className="text-xs" style={{ color: 'var(--text-faint)' }}>
+                      {new Date(c.createdAt).toLocaleDateString()}
+                    </p>
+                  </div>
                   <div className="flex gap-2">
                     <button
                       onClick={() => accept(c.id)}
-                      className="bg-blue-600 text-white text-sm rounded px-3 py-1.5 hover:bg-blue-700"
+                      className="btn-primary"
+                      style={{ width: 'auto', padding: '8px 18px' }}
                     >
                       Accept
                     </button>
                     <button
                       onClick={() => decline(c.id)}
-                      className="border border-gray-300 text-sm rounded px-3 py-1.5 hover:bg-gray-50"
+                      className="btn-ghost"
+                      style={{ padding: '8px 18px' }}
                     >
                       Decline
                     </button>
@@ -90,27 +99,47 @@ export default function ConnectionsPage() {
 
         {/* Active connections */}
         <section>
-          <h2 className="text-lg font-semibold text-gray-900 mb-3">Connections ({accepted.length})</h2>
-          {accepted.length === 0 && (
-            <p className="text-sm text-gray-400">No connections yet. Discover and send requests!</p>
+          <div className="flex items-center gap-2 mb-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Connected</h2>
+            <span className="badge" style={{ background: 'var(--bg)', color: 'var(--text-faint)' }}>{accepted.length}</span>
+          </div>
+          {!loading && accepted.length === 0 && (
+            <div className="card p-10 text-center">
+              <p className="text-sm" style={{ color: 'var(--text-muted)' }}>No connections yet.</p>
+              <button
+                onClick={() => navigate('/discover')}
+                className="btn-primary mt-4"
+                style={{ width: 'auto', padding: '10px 24px' }}
+              >
+                Start discovering
+              </button>
+            </div>
           )}
           <div className="space-y-3">
-            {accepted.map((c) => (
-              <div
-                key={c.id}
-                className="bg-white rounded-lg border border-gray-200 p-4 flex items-center justify-between"
-              >
-                <span className="font-medium text-gray-900">
-                  {c.recipient.profile?.displayName ?? c.sender.profile?.displayName ?? 'User'}
-                </span>
-                <button
-                  onClick={() => navigate(`/messages/${c.id}`)}
-                  className="bg-blue-600 text-white text-sm rounded px-3 py-1.5 hover:bg-blue-700"
-                >
-                  Chat
-                </button>
-              </div>
-            ))}
+            {accepted.map((c) => {
+              const name = c.recipient.profile?.displayName ?? c.sender.profile?.displayName ?? 'User';
+              return (
+                <div key={c.id} className="card card-hover p-4 flex items-center gap-4">
+                  <div
+                    className="w-10 h-10 rounded-xl flex items-center justify-center font-semibold shrink-0"
+                    style={{ background: 'var(--brand-light)', color: 'var(--brand)' }}
+                  >
+                    {name.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-medium text-sm" style={{ color: 'var(--text)' }}>{name}</p>
+                    <p className="text-xs" style={{ color: 'var(--text-faint)' }}>Connected</p>
+                  </div>
+                  <button
+                    onClick={() => navigate(`/messages/${c.id}`)}
+                    className="btn-primary"
+                    style={{ width: 'auto', padding: '8px 18px' }}
+                  >
+                    Message
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
       </div>
