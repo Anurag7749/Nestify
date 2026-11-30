@@ -78,7 +78,8 @@ authRouter.post('/login', authLimit, async (req: Request, res: Response, next: N
       userAgent: req.headers['user-agent'],
       ipAddress: req.ip,
     });
-    res.json({ success: true, ...tokens });
+    // Include userId so the client can store it without decoding the JWT
+    res.json({ success: true, userId: tokens.userId, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken });
   } catch (err) {
     next(err);
   }

@@ -1,7 +1,7 @@
 import { useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { Navbar } from './DiscoverPage';
+import { Navbar } from '../components/Navbar';
 
 export default function GroupsPage() {
   const [name, setName] = useState('');

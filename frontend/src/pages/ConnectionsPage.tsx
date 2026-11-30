@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { connectionsApi } from '../lib/connectionsApi';
-import { Navbar } from './DiscoverPage';
+import { Navbar } from '../components/Navbar';
 
 interface Connection {
   id: string;

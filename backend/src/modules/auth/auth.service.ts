@@ -15,7 +15,7 @@ import { redis } from '../../redis';
 import { logger } from '../../logger';
 import { hashPassword, verifyPassword } from '../../lib/password';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib/jwt';
-import { generateOtp, generateSecureToken, hashToken, verifyToken } from '../../lib/tokens';
+import { generateSecureToken, hashToken, verifyToken } from '../../lib/tokens';
 import {
   ConflictError,
   InvalidCredentialsError,
@@ -32,21 +32,23 @@ import type {
 } from './auth.schema';
 import { UserStatus } from '@prisma/client';
 
-// OTP is valid for 15 minutes
-const OTP_TTL_SECONDS = 15 * 60;
+// Email verification token is valid for 15 minutes
+const EMAIL_VERIFY_TTL_SECONDS = 15 * 60;
 // Recovery token is valid for 1 hour
 const RECOVERY_TTL_SECONDS = 60 * 60;
-// Max failed OTP attempts before lockout
-const MAX_OTP_ATTEMPTS = 5;
 
 // Redis key helpers
-const otpAttemptsKey = (userId: string, purpose: string) =>
-  `otp:attempts:${userId}:${purpose}`;
 const recoveryTokenKey = (userId: string) => `recovery:${userId}`;
 
 // ── Types ──────────────────────────────────────────────────────────────────
 
 export interface AuthTokens {
+  userId: string;
+  accessToken: string;
+  refreshToken: string;
+}
+
+interface TokenPair {
   accessToken: string;
   refreshToken: string;
 }
@@ -88,7 +90,7 @@ export class AuthService {
     const passwordHash = await hashPassword(input.password);
     const rawToken = generateSecureToken();
     const tokenHash = await hashToken(rawToken);
-    const tokenExpiry = new Date(Date.now() + OTP_TTL_SECONDS * 1000);
+    const tokenExpiry = new Date(Date.now() + EMAIL_VERIFY_TTL_SECONDS * 1000);
 
     const user = await prisma.$transaction(async (tx) => {
       const created = await tx.user.create({
@@ -179,7 +181,7 @@ export class AuthService {
 
     const tokens = await this._issueTokenPair(user.id, meta);
     logger.info('User logged in', { userId: user.id });
-    return tokens;
+    return { userId: user.id, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }
 
   /**
@@ -220,7 +222,7 @@ export class AuthService {
 
     const tokens = await this._issueTokenPair(payload.sub, meta);
     logger.info('Token refreshed', { userId: payload.sub });
-    return tokens;
+    return { userId: payload.sub, accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
   }
 
   /**
@@ -266,16 +268,19 @@ export class AuthService {
       return null;
     }
 
-    const rawToken = generateSecureToken();
-    const tokenHash = await hashToken(rawToken);
-
     // Rate-limit: max 3 recovery requests per hour via Redis
     const key = `recovery:req:${user.id}`;
     const attempts = await redis.incr(key);
     if (attempts === 1) await redis.expire(key, 3600);
     if (attempts > 3) return null; // silently suppress
 
-    // Store token in Redis (avoids cluttering DB with recovery rows)
+    // Encode userId in the token so resetPassword can find the right Redis key
+    // Format: "<userId>:<randomHex>"
+    const rawHex = generateSecureToken();
+    const rawToken = `${user.id}:${rawHex}`;
+    const tokenHash = await hashToken(rawToken);
+
+    // Store hash in Redis keyed by userId
     await redis.setex(recoveryTokenKey(user.id), RECOVERY_TTL_SECONDS, tokenHash);
 
     logger.info('Recovery token issued', { userId: user.id });
@@ -284,18 +289,22 @@ export class AuthService {
 
   /**
    * Complete recovery — verify token, set new password, revoke all sessions.
+   *
+   * Token format: "<userId>:<rawHex>" — userId is the first segment so we can
+   * look up the per-user Redis key without scanning all keys.
    */
   async resetPassword(input: RecoveryResetInput): Promise<void> {
-    // We need to find the user by scanning recovery keys — store userId in token value
-    // Better approach: encode userId in the raw token (prefix: userId:randomBytes)
-    // Here we do a lookup by scanning all users with active recovery tokens
-    // For MVP: encode "userId:token" in the raw token
-    const [userId, rawTokenPart] = input.token.split(':');
+    const colonIndex = input.token.indexOf(':');
+    if (colonIndex === -1) throw new TokenInvalidError();
+
+    const userId = input.token.slice(0, colonIndex);
+    const rawTokenPart = input.token.slice(colonIndex + 1);
     if (!userId || !rawTokenPart) throw new TokenInvalidError();
 
     const storedHash = await redis.get(recoveryTokenKey(userId));
     if (!storedHash) throw new TokenInvalidError('Recovery token expired or invalid');
 
+    // The stored hash was computed from the raw token (the full "userId:hex" string)
     const valid = await verifyToken(input.token, storedHash);
     if (!valid) throw new TokenInvalidError('Recovery token invalid');
 
@@ -319,7 +328,7 @@ export class AuthService {
   private async _issueTokenPair(
     userId: string,
     meta: { userAgent?: string; ipAddress?: string },
-  ): Promise<AuthTokens> {
+  ): Promise<TokenPair> {
     const jti = uuidv4();
     const accessToken = signAccessToken(userId);
     const rawRefreshToken = signRefreshToken(userId, jti);

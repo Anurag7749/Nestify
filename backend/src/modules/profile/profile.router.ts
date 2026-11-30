@@ -42,17 +42,8 @@ profileRouter.put('/me', async (req: Request, res: Response, next: NextFunction)
   }
 });
 
-// GET /api/v1/profile/:userId (public view — for discovery)
-profileRouter.get('/:userId', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const profile = await profileService.getPublicProfile(req.userId, req.params['userId']!);
-    res.json({ success: true, data: profile });
-  } catch (err) {
-    next(err);
-  }
-});
-
 // PUT /api/v1/profile/me/visibility
+// MUST be registered before /:userId to prevent Express matching "me" as a userId param
 profileRouter.put('/me/visibility', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { visibility } = req.body as { visibility: string };
@@ -127,6 +118,17 @@ profileRouter.delete('/me', async (req: Request, res: Response, next: NextFuncti
   try {
     await profileService.requestDeletion(req.userId);
     res.json({ success: true, message: 'Account deletion initiated. Data will be anonymised per our retention policy.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/v1/profile/:userId (public view — for discovery)
+// Registered LAST so all /me/* named routes are matched first
+profileRouter.get('/:userId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const profile = await profileService.getPublicProfile(req.userId, req.params['userId']!);
+    res.json({ success: true, data: profile });
   } catch (err) {
     next(err);
   }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
 import { conversationsApi } from '../lib/connectionsApi';
+import { useAuthStore } from '../store/authStore';
 
 interface Message {
   id: string;
@@ -19,7 +20,9 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(true);
   const socketRef = useRef<Socket | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
-  const myId = sessionStorage.getItem('userId') ?? '';
+  // Read userId from store (populated on login) and fall back to sessionStorage for page refreshes
+  const storeUserId = useAuthStore((s) => s.userId);
+  const myId = storeUserId ?? sessionStorage.getItem('userId') ?? '';
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -27,15 +30,24 @@ export default function ChatPage() {
 
     conversationsApi.list().then(({ data }) => {
       const convo = data.data.find(
-        (c: { conversationId: string; connection: { id?: string } }) =>
-          c.connection.id === connectionId || c.conversationId,
+        (c: { conversationId: string; connection: { id?: string; sender?: { profile?: { displayName?: string } }; recipient?: { profile?: { displayName?: string } }; senderId?: string; recipientId?: string } }) =>
+          c.connection.id === connectionId,
       );
       if (!convo) return navigate('/connections');
       const cId = convo.conversationId;
       setConversationId(cId);
 
+      // Derive the other person's display name
+      const conn = convo.connection;
+      const otherIsRecipient = conn.senderId !== myId;
+      const derivedName = otherIsRecipient
+        ? conn.recipient?.profile?.displayName
+        : conn.sender?.profile?.displayName;
+      if (derivedName) setOtherName(derivedName);
+
       conversationsApi.getMessages(cId).then(({ data: d }) => {
-        setMessages((d.data.messages as Message[]).reverse());
+        // Messages are returned oldest-first from the server (asc order)
+        setMessages(d.data.messages as Message[]);
         setLoading(false);
         setTimeout(() => bottomRef.current?.scrollIntoView(), 50);
       });

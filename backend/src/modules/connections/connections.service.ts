@@ -277,7 +277,7 @@ export class ConnectionsService {
     const [messages, total] = await Promise.all([
       prisma.message.findMany({
         where: { conversationId, moderationStatus: 'OK' },
-        orderBy: { createdAt: 'desc' },
+        orderBy: { createdAt: 'asc' },
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: { id: true, senderId: true, body: true, createdAt: true },

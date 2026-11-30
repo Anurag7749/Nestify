@@ -15,7 +15,7 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
-  userId: null,
+  userId: sessionStorage.getItem('userId'),
   isAuthenticated: !!sessionStorage.getItem('accessToken'),
   loading: false,
 
@@ -24,8 +24,9 @@ export const useAuthStore = create<AuthState>((set) => ({
     try {
       const { data } = await api.post('/auth/login', { email, password });
       sessionStorage.setItem('accessToken', data.accessToken);
+      sessionStorage.setItem('userId', data.userId ?? '');
       localStorage.setItem('refreshToken', data.refreshToken);
-      set({ isAuthenticated: true, loading: false });
+      set({ isAuthenticated: true, userId: data.userId ?? null, loading: false });
     } catch {
       set({ loading: false });
       throw new Error('Login failed');
@@ -49,6 +50,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       await api.post('/auth/logout', { refreshToken }).catch(() => {});
     }
     sessionStorage.removeItem('accessToken');
+    sessionStorage.removeItem('userId');
     localStorage.removeItem('refreshToken');
     set({ isAuthenticated: false, userId: null });
   },
